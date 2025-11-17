@@ -1,0 +1,447 @@
+================================================================================
+                    CONTOH KASUS PID CONTROL - LINE FOLLOWER
+                         Untuk Pembelajaran & Debugging
+================================================================================
+
+PID PARAMETERS YANG DIGUNAKAN:
+- Kp = 6.0   (Proportional gain)
+- Ki = 0.25  (Integral gain)
+- Kd = 60.0  (Derivative gain)
+- baseSpeed = 230
+- MAX_SPEED = 255
+- DEAD_BAND = 1
+
+================================================================================
+KASUS 1: ROBOT LURUS DI GARIS (NORMAL CONDITION)
+================================================================================
+
+Kondisi Awal:
+- Robot tepat di center garis
+- Sensor reading: [00011000] (sensor tengah aktif)
+- Waktu sekarang: 5000ms
+- Error sebelumnya: 0
+
+Perhitungan Error:
+- Sensor 0: 0 (weight -7)
+- Sensor 1: 0 (weight -5)
+- Sensor 2: 0 (weight -3)
+- Sensor 3: 1 (weight -1) ← active
+- Sensor 4: 1 (weight +1) ← active
+- Sensor 5: 0 (weight +3)
+- Sensor 6: 0 (weight +5)
+- Sensor 7: 0 (weight +7)
+
+weightedSum = -1 + 1 = 0
+sensorCount = 2
+error = 0 / 2 = 0 ✓ (CENTERED)
+
+PID Calculation:
+- deltaTime = 5000 - 4990 = 10 ms
+- integralError (sudah ada dari iterasi lalu): 0 (reset by dead band)
+
+P = Kp × error = 6.0 × 0 = 0
+I = Ki × integralError = 0.25 × 0 = 0
+D = Kd × (0 - 0) / 10 = 60 × 0 = 0
+
+correction = 0 + 0 + 0 = 0 ✓
+
+Motor Speeds:
+leftSpeed = 230 + 0 = 230
+rightSpeed = 230 - 0 = 230
+
+PWM Output:
+LB_PIN = 230  (left motor forward)
+RB_PIN = 230  (right motor forward)
+
+Hasil: Robot LURUS ⬇️
+Penjelasan: Kedua roda sama cepat, robot maju lurus mengikuti garis!
+
+================================================================================
+KASUS 2: ROBOT TERDETEKSI KE KANAN (SMALL ERROR)
+================================================================================
+
+Kondisi Awal:
+- Robot sedikit miring ke KANAN
+- Sensor reading: [00010000] (hanya sensor kanan center aktif)
+- Waktu sekarang: 5010ms
+- Error sebelumnya: 0
+- integralError history: 0
+
+Perhitungan Error:
+- Sensor 0: 0 (weight -7)
+- Sensor 1: 0 (weight -5)
+- Sensor 2: 0 (weight -3)
+- Sensor 3: 1 (weight -1) ← active (kanan dari center)
+- Sensor 4: 0 (weight +1)
+- Sensor 5: 0 (weight +3)
+- Sensor 6: 0 (weight +5)
+- Sensor 7: 0 (weight +7)
+
+weightedSum = -1
+sensorCount = 1
+error = -1 / 1 = -1 (ke kanan) ❌
+
+Update:
+lastValidError = -1
+lastLineDetected = 5010ms
+
+PID Calculation:
+- deltaTime = 5010 - 5000 = 10 ms
+- abs(error) = 1 ≤ DEAD_BAND (1) → integralError = 0 (RESET)
+
+P = Kp × error = 6.0 × (-1) = -6.0
+I = Ki × integralError = 0.25 × 0 = 0
+D = Kd × ((-1) - 0) / 10 = 60.0 × (-0.1) = -6.0
+
+correction = -6.0 + 0 + (-6.0) = -12.0 ≈ -12
+
+Motor Speeds:
+leftSpeed = 230 + (-12) = 218
+rightSpeed = 230 - (-12) = 242 → constrained to 255
+
+PWM Output:
+LB_PIN = 218  (left motor forward - LEBIH LAMBAT)
+RB_PIN = 255  (right motor forward - LEBIH CEPAT)
+
+Hasil: Robot BELOK KIRI ⬅️
+Penjelasan: 
+- Roda kanan lebih cepat (255) push robot ke kanan
+- Roda kiri lebih lambat (218) hold robot
+- Net effect: Robot berputar ke KIRI untuk mencari garis (sudah ke kanan, jadi balik ke center)
+
+Visualisasi:
+  [218] ──►  (lambat)
+  [255] ─────────► (cepat)
+
+Robot akan pivot/belok ke arah roda kanan yang lebih cepat!
+
+================================================================================
+KASUS 3: ROBOT TERDETEKSI KE KIRI (MEDIUM ERROR)
+================================================================================
+
+Kondisi Awal:
+- Robot miring ke KIRI
+- Sensor reading: [00000110] (sensor kiri center aktif)
+- Waktu sekarang: 5020ms
+- Error sebelumnya: -1
+- integralError history: 0 (BUKAN -1, karena error sebelumnya abs(-1)=1 ≤ DEAD_BAND, sudah direset)
+
+Perhitungan Error:
+- Sensor 0: 0 (weight -7)
+- Sensor 1: 0 (weight -5)
+- Sensor 2: 0 (weight -3)
+- Sensor 3: 0 (weight -1)
+- Sensor 4: 1 (weight +1) ← active (kiri dari center)
+- Sensor 5: 1 (weight +3) ← active
+- Sensor 6: 0 (weight +5)
+- Sensor 7: 0 (weight +7)
+
+weightedSum = 1 + 3 = 4
+sensorCount = 2
+error = 4 / 2 = 2 (ke kiri) ❌
+
+Update:
+lastValidError = 2
+lastLineDetected = 5020ms
+
+PID Calculation:
+- deltaTime = 5020 - 5010 = 10 ms
+- abs(error) = 2 > DEAD_BAND (1) → akumulasi integral
+
+integralError = 0 + (2 × 10) = 0 + 20 = 20
+
+P = Kp × error = 6.0 × 2 = 12.0
+I = Ki × integralError = 0.25 × 20 = 5.0
+D = Kd × (2 - (-1)) / 10 = 60.0 × (3/10) = 18.0
+
+correction = 12.0 + 5.0 + 18.0 = 35.0 ≈ 35
+
+Motor Speeds:
+leftSpeed = 230 + 35 = 265 → constrained to 255
+rightSpeed = 230 - 35 = 195
+
+PWM Output:
+LB_PIN = 255  (left motor forward - LEBIH CEPAT)
+RB_PIN = 195  (right motor forward - LEBIH LAMBAT)
+
+Hasil: Robot BELOK KANAN ➡️
+Penjelasan:
+- Roda kiri lebih cepat (255) push robot ke kanan
+- Roda kanan lebih lambat (195) hold robot
+- Net effect: Robot berputar ke KANAN untuk mencari garis
+
+Visualisasi:
+  [255] ─────────► (cepat)
+  [195] ──►  (lambat)
+
+Robot akan pivot/belok ke arah roda kiri yang lebih cepat!
+
+================================================================================
+KASUS 4: ROBOT JAUH KE KANAN (LARGE ERROR - SHARP TURN)
+================================================================================
+
+Kondisi Awal:
+- Robot JAUH ke KANAN (kondisi ekstrim)
+- Sensor reading: [10000000] (paling kanan)
+- Waktu sekarang: 5030ms
+- Error sebelumnya: 2
+- integralError history: 20 (dari kasus lalu)
+
+Perhitungan Error:
+- Sensor 0: 1 (weight -7) ← active (PALING KANAN)
+- Sensor 1-7: 0
+
+weightedSum = -7
+sensorCount = 1
+error = -7 / 1 = -7 (FAR RIGHT) ❌❌❌
+
+Update:
+lastValidError = -7
+lastLineDetected = 5030ms
+
+PID Calculation:
+- deltaTime = 5030 - 5020 = 10 ms
+- abs(error) = 7 > DEAD_BAND → akumulasi integral
+
+integralError = 20 + (-7 × 10) = 20 - 70 = -50
+integralError = constrain(-50, -2000, 2000) = -50 ✓ (valid)
+
+P = Kp × error = 6.0 × (-7) = -42.0
+I = Ki × integralError = 0.25 × (-50) = -12.5
+D = Kd × ((-7) - 2) / 10 = 60.0 × (-9/10) = -54.0
+
+correction = -42.0 + (-12.5) + (-54.0) = -108.5 ≈ -109
+
+Motor Speeds:
+leftSpeed = 230 + (-109) = 121
+rightSpeed = 230 - (-109) = 339 → constrained to 255 (max forward)
+
+PWM Output:
+LB_PIN = 121  (left motor forward - PELAN)
+LF_PIN = 0
+
+RB_PIN = 255  (right motor forward - KENCANG)
+RF_PIN = 0
+
+Hasil: Robot BELOK KIRI ⬅️⬅️ (Differential Turn)
+Penjelasan:
+- Roda kiri maju pelan (121) - hold position
+- Roda kanan maju kencang (255) - push keras!
+- Perbedaan kecepatan besar (255 - 121 = 134)
+- Net effect: Robot berputar KIRI dengan radius kecil
+
+CATATAN: Tidak mundur di case ini! rightSpeed positif (339) hanya di-cap ke 255.
+Untuk mundur, perlu rightSpeed NEGATIF (< 0).
+
+Visualisasi Motion:
+  [121] ──►     (pelan)
+         ╲   Robot turning left sharply
+  [255] ─────────► (kencang)
+
+================================================================================
+KASUS 5: ROBOT JAUH KE KIRI (LARGE ERROR - OPPOSITE DIRECTION)
+================================================================================
+
+Kondisi Awal:
+- Robot JAUH ke KIRI (kondisi ekstrim)
+- Sensor reading: [00000001] (paling kiri)
+- Waktu sekarang: 5040ms
+- Error sebelumnya: -7
+- integralError history: -50 (akumulasi dari error kanan - BUKAN -51)
+
+Perhitungan Error:
+- Sensor 0-6: 0
+- Sensor 7: 1 (weight +7) ← active (PALING KIRI)
+
+weightedSum = 7
+sensorCount = 1
+error = 7 / 1 = +7 (FAR LEFT) ❌❌❌
+
+Update:
+lastValidError = 7
+lastLineDetected = 5040ms
+
+PID Calculation:
+- deltaTime = 5040 - 5030 = 10 ms
+- abs(error) = 7 > DEAD_BAND → akumulasi integral
+
+integralError = -50 + (7 × 10) = -50 + 70 = 20
+integralError = constrain(20, -2000, 2000) = 20 ✓
+
+P = Kp × error = 6.0 × 7 = 42.0
+I = Ki × integralError = 0.25 × 20 = 5.0
+D = Kd × (7 - (-7)) / 10 = 60.0 × (14/10) = 84.0
+
+correction = 42.0 + 5.0 + 84.0 = 131.0 ≈ 131
+
+Motor Speeds:
+leftSpeed = 230 + 131 = 361 → constrained to 255
+rightSpeed = 230 - 131 = 99
+
+PWM Output:
+LB_PIN = 255  (left motor forward - MAJU)
+LF_PIN = 0
+
+RB_PIN = 99   (right motor forward - Pelan dibanding left)
+RF_PIN = 0
+
+Hasil: Robot SHARP TURN KANAN ➡️➡️➡️ (PIVOT)
+Penjelasan:
+- Roda kiri maju kuat (255)
+- Roda kanan Pelan relatif (99)
+- Net effect: Robot PIVOT/SPIN cepat ke KANAN mencari garis
+
+Visualisasi Motion:
+  [255] ─────────►        
+         ╱   Robot spinning fast to right!
+  [99] ──►
+
+================================================================================
+KASUS 6: OSCILLATION TERJADI (BURUK - UNTUK REFERENCE)
+================================================================================
+
+Skenario: Jika Kp terlalu tinggi (misal 15.0) dan Kd terlalu rendah (misal 30.0)
+
+Iterasi 1: error = +1
+correction = 15×1 + I + 30×(1-0)/10 = 15 + I + 3 ≈ 18
+→ Robot belok KANAN terlalu keras (koreksi error ke kiri)
+
+Iterasi 2: error = -3 (overcorrect, sekarang malah ke kanan)
+correction = 15×(-3) + I + 30×(-3-1)/10 = -45 + I - 12 ≈ -57
+→ Robot belok KIRI terlalu keras (koreksi error ke kanan)
+
+Iterasi 3: error = +5 (overcorrect lagi ke kiri)
+correction = 15×5 + I + 30×(5-(-3))/10 = 75 + I + 24 ≈ 99
+→ Robot belok KANAN sangat keras (koreksi error ke kiri)
+
+Iterasi 4: error = -6 (oscillate lebih parah)
+...dan seterusnya = OSCILLATION ❌
+
+SOLUSI:
+✓ Turunkan Kp (6.0 sudah bagus)
+✓ Naikkan Kd (60.0 sudah bagus untuk damp oscillation)
+
+================================================================================
+KASUS 7: GARIS HILANG (TIMEOUT)
+================================================================================
+
+Kondisi Awal:
+- Robot kehilangan garis (semua sensor 0)
+- Waktu sekarang: 8050ms
+- Waktu garis terakhir terdeteksi: 7000ms (sudah 1050ms = > 1000ms timeout)
+- lastValidError: -3 (error terakhir yang valid)
+
+Cek Timeout:
+currentTime - lastLineDetected > LINE_LOST_TIMEOUT
+8050 - 7000 = 1050 > 1000 ✓ (TIMEOUT TERPENUHI)
+
+Action:
+Semua motor STOP:
+analogWrite(LF_PIN, 0);
+analogWrite(LB_PIN, 0);
+analogWrite(RF_PIN, 0);
+analogWrite(RB_PIN, 0);
+
+Output Serial:
+"LINE LOST - MOTOR STOPPED!"
+
+Hasil: Robot BERHENTI ⛔
+Penjelasan: Safety feature untuk cegah robot keluar jalur terlalu jauh
+
+================================================================================
+KASUS 8: GARIS HILANG TAPI MASIH DALAM TIMEOUT (RECOVERY)
+================================================================================
+
+Kondisi Awal:
+- Robot kehilangan garis (semua sensor 0)
+- Waktu sekarang: 6500ms
+- Waktu garis terakhir terdeteksi: 5700ms (baru 800ms, masih < 1000ms)
+- lastValidError: 2 (error terakhir yang valid)
+
+Perhitungan Error:
+dataSensor = 0b00000000 (semua 0)
+→ Gunakan error previous:
+   lastValidError = 2 (ke kiri)
+   error = 7 (tetap agresif mencari garis)
+
+PID Calculation:
+(sama seperti KASUS 4 tapi dengan kondisi searching)
+
+correction = (positive besar, coba belok)
+
+Motor Speeds:
+leftSpeed & rightSpeed = bergerak sesuai correction
+(MOTOR TETAP HIDUP, ROBOT MASIH SEARCHING)
+
+Hasil: Robot SEARCHING ⏳ (bukan berhenti)
+Penjelasan: Robot masih punya kesempatan 200ms lagi untuk cari garis sebelum timeout
+
+================================================================================
+RINGKASAN LOOKUP TABLE BEHAVIOR
+================================================================================
+
+ERROR    | CORRECTION | LEFT SPEED | RIGHT SPEED | AKSI
+---------|------------|------------|-------------|----------------------------------
+   0     |     0      |    230     |     230     | ⬇️ Lurus
+   -1    |    -12     |    218     |     255     | ⬅️ Belok kiri (robot ke kanan, koreksi kiri)
+   +2    |    +35     |    255     |     195     | ➡️ Belok kanan (robot ke kiri, koreksi kanan)
+   -7    |   -109     |    121     |     255     | ⬅️⬅️ Sharp pivot kiri (robot jauh ke kanan)
+   +7    |   +131     |    255     |      99     | ➡️➡️ Sharp pivot kanan (robot jauh ke kiri)
+Timeout  |     -      |      0     |      0      | ⛔ STOP
+
+================================================================================
+TIPS DEBUGGING DENGAN KASUS INI
+================================================================================
+
+1. SERIAL MONITOR CHECK:
+   Serial.print("Sensor: ");
+   Serial.print(dataSensor, BIN);
+   Serial.print(" | Error: ");
+   Serial.print(error);
+   Serial.print(" | Correction: ");
+   Serial.println(correction);
+
+2. EXPECTED OUTPUT SAAT LURUS:
+   Sensor: 00011000 | Error: 0 | Correction: 0
+
+3. EXPECTED OUTPUT SAAT BELOK KIRI (robot ke kanan, koreksi kiri):
+   Sensor: 00010000 | Error: -1 | Correction: -12
+
+4. EXPECTED OUTPUT SAAT SHARP TURN:
+   Sensor: 10000000 | Error: -7 | Correction: -109
+
+5. TUNING GUIDE:
+   - Kp naik → respons cepat tapi bisa oscillate
+   - Kp turun → respons lambat tapi stabil
+   - Kd naik → smooth, kurangi oscillation
+   - Kd turun → terasa lebih responsive tapi bisa oscillate
+   - Ki naik → koreksi offset lebih cepat
+   - Ki turun → abaikan offset minor (lebih stabil)
+
+================================================================================
+PARAMETER RECOMMENDATION UNTUK BERBAGAI BASESPEED
+================================================================================
+
+baseSpeed = 50:
+  Kp = 2.0, Ki = 0.1, Kd = 30.0
+  (Slow & smooth untuk obstacle avoidance)
+
+baseSpeed = 100:
+  Kp = 3.0, Ki = 0.15, Kd = 50.0
+  (Medium speed & stability)
+
+baseSpeed = 150:
+  Kp = 5.0, Ki = 0.2, Kd = 80.0
+  (Faster dengan good damping)
+
+baseSpeed = 230:
+  Kp = 6.0, Ki = 0.25, Kd = 60.0
+  (Very fast, aggressive turning)
+
+baseSpeed = 255 (MAX):
+  Kp = 4.0, Ki = 0.1, Kd = 40.0
+  (Dangerous! Kurangi Kp/Kd untuk safety)
+
+================================================================================
+END OF EXAMPLE CASES
+================================================================================
